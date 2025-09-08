@@ -1,0 +1,103 @@
+#define BLYNK_PRINT Serial
+
+#define BLYNK_TEMPLATE_ID "TMPL3t9eja_th"
+#define BLYNK_TEMPLATE_NAME "Bulb"
+#define BLYNK_AUTH_TOKEN "1NNZyCxtVhGbQTEPLfpi2xkfkc8v3qQD"
+
+#include <WiFi.h>
+#include <BlynkSimpleEsp32.h>
+#include <DHT.h>
+
+// --- Blynk settings ---
+char ssid[] = "Lokesh";    // Replace with your WiFi SSID
+char pass[] = "012345678";         // Replace with your WiFi password
+
+// --- Pin Definitions ---
+#define RELAY_PIN 5    // GPIO 5 connected to relay module
+#define DHT_PIN 4      // GPIO 4 connected to DHT11 data pin
+#define PIR_PIN 14     // GPIO 14 connected to PIR sensor output
+
+// --- Virtual Pins ---
+#define VIRTUAL_SWITCH V1
+#define VIRTUAL_TEMP   V2
+#define VIRTUAL_HUM    V3
+#define VIRTUAL_MOTION V4
+
+// --- DHT settings ---
+#define DHTTYPE DHT11
+DHT dht(DHT_PIN, DHTTYPE);
+
+// Store relay state
+bool relayState = false;
+bool motionDetected = false;
+
+BlynkTimer timer;
+
+void setup() {
+  Serial.begin(115200);
+
+  // Initialize pins
+  pinMode(RELAY_PIN, OUTPUT);
+  digitalWrite(RELAY_PIN, HIGH);  // Start with relay off
+
+  pinMode(PIR_PIN, INPUT);
+
+  dht.begin();
+
+  // Connect to WiFi and Blynk
+  Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
+
+  // Setup periodic sensor reading every 2 seconds
+  timer.setInterval(2000L, sendSensorData);
+}
+
+void sendSensorData() {
+  // Read temperature and humidity
+  float temp = dht.readTemperature();
+  float hum = dht.readHumidity();
+
+  if (isnan(temp) || isnan(hum)) {
+    Serial.println("Failed to read from DHT sensor!");
+    return;
+  }
+
+  // Send temperature and humidity to Blynk
+  Blynk.virtualWrite(VIRTUAL_TEMP, temp);
+  Blynk.virtualWrite(VIRTUAL_HUM, hum);
+
+  // Read PIR sensor
+  motionDetected = digitalRead(PIR_PIN);
+  Blynk.virtualWrite(VIRTUAL_MOTION, motionDetected);
+
+  // Control relay based on motion
+  if (motionDetected) {
+    digitalWrite(RELAY_PIN, LOW);  // Turn ON
+    Serial.println("Motion Detected: AC Bulb ON");
+  } else {
+    digitalWrite(RELAY_PIN, HIGH); // Turn OFF
+    Serial.println("No Motion: AC Bulb OFF");
+  }
+}
+
+// Blynk handler for virtual switch
+BLYNK_WRITE(VIRTUAL_SWITCH) {
+  relayState = param.asInt();
+
+  // Only change relay if motion is not detected
+  if (!motionDetected) {
+    digitalWrite(RELAY_PIN, relayState ? LOW : HIGH);
+
+    if (relayState) {
+      Serial.println("AC Bulb Turned ON via App");
+    } else {
+      Serial.println("AC Bulb Turned OFF via App");
+    }
+  } else {
+    Serial.println("Motion detected! App control overridden.");
+  }
+}
+
+void loop() {
+  Blynk.run();
+  timer.run();
+}
